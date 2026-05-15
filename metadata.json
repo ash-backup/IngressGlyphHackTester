@@ -1,0 +1,6 @@
+{
+  "name": "Ingress Glyph Hack Simulator",
+  "description": "Practice tool for drawing and memorizing Ingress Glyphs with customizable sequences and speed tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

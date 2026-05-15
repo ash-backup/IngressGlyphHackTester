@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --animate-blink: blink 1s linear infinite;
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+}
+
+body {
+  margin: 0;
+  padding: 0;
+}

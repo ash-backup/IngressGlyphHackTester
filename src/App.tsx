@@ -1,0 +1,812 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Settings, Play, Database, Award, ArrowLeft, Plus, Check, X, Trash2, Download, Upload } from 'lucide-react';
+import GlyphCanvas from './components/GlyphCanvas';
+import { edgesMatch, GlyphEdge, Glyph } from './lib/glyphNodes';
+import { getAllGlyphs, getTestSequence, TestMode, GlyphPhrase, getAllPhrases, saveCustomPhrase, deleteCustomPhrase, saveCustomGlyph, deleteGlyph, restoreDefaultGlyphs, exportGlyphLibrary, importGlyphLibrary } from './lib/glyphLibrary';
+import { cn } from './lib/utils';
+
+type AppScreen = "setup" | "editor" | "command" | "practice" | "result";
+type SpeedMode = "simple" | "normal" | "complex";
+
+interface PracticeResult {
+  glyph: Glyph;
+  drawnEdges: GlyphEdge[];
+  success: boolean;
+  timeMs: number;
+}
+
+export default function App() {
+  const [screen, setScreen] = useState<AppScreen>("setup");
+  const [glyphCount, setGlyphCount] = useState<number>(3);
+  const [speed, setSpeed] = useState<SpeedMode>("normal");
+  const [testMode, setTestMode] = useState<TestMode>("original");
+  const [sequence, setSequence] = useState<Glyph[]>([]);
+  const [results, setResults] = useState<PracticeResult[]>([]);
+  
+  // Start practice
+  const handleStart = () => {
+    const seq = getTestSequence(glyphCount, testMode);
+    if (seq.length === 0) {
+      alert("No glyphs available. Please add some in the Editor.");
+      return;
+    }
+    setSequence(seq);
+    setResults([]);
+    setScreen("command");
+  };
+
+  return (
+    <div className="font-sans min-h-screen bg-[#000d11] text-[#a0f0ff] overflow-hidden select-none flex flex-col pt-10 px-4 pb-20 items-center">
+      {screen === "setup" && (
+        <SetupScreen 
+          glyphCount={glyphCount} setGlyphCount={setGlyphCount}
+          speed={speed} setSpeed={setSpeed}
+          testMode={testMode} setTestMode={setTestMode}
+          onStart={handleStart}
+          onOpenEditor={() => setScreen("editor")}
+        />
+      )}
+      
+      {screen === "editor" && (
+        <EditorScreen 
+          onBack={() => setScreen("setup")}
+        />
+      )}
+
+      {screen === "command" && (
+        <CommandScreen 
+          sequence={sequence}
+          speed={speed}
+          onComplete={() => setScreen("practice")}
+        />
+      )}
+
+      {screen === "practice" && (
+        <PracticeScreen 
+          sequence={sequence}
+          onComplete={(res) => {
+            setResults(res);
+            setScreen("result");
+          }}
+        />
+      )}
+
+      {screen === "result" && (
+        <ResultScreen 
+          results={results}
+          speed={speed}
+          onRestart={() => setScreen("setup")}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// SETUP SCREEN
+// ==========================================
+function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onOpenEditor }: any) {
+  // Load basic stats
+  const [stats, setStats] = useState({ totalHacks: 0, perfectHacks: 0 });
+  useEffect(() => {
+    const s = localStorage.getItem("ingress_stats");
+    if (s) setStats(JSON.parse(s));
+  }, []);
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md flex flex-col gap-6">
+      <div className="text-center">
+        <h1 className="text-4xl font-bold text-[#00f2ff] tracking-widest uppercase mb-2">Glyph Hack</h1>
+        <p className="text-sm text-[#00f2ff]/60">Agent Training Simulator</p>
+      </div>
+
+      <div className="bg-[#001116] border border-[#003d4d] p-6 rounded relative overflow-hidden">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#00f2ff] to-transparent opacity-50" />
+        
+        <div className="mb-4">
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Test Mode</label>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { id: "original", label: "原版 (Original)" },
+              { id: "chaos", label: "混沌 (Chaos)" },
+            ].map(m => (
+              <button 
+                key={m.id}
+                onClick={() => setTestMode(m.id as any)}
+                className={cn(
+                  "p-2 text-center text-xs border uppercase transition-all",
+                  testMode === m.id ? "border-[#00f2ff] bg-[#00f2ff]/20 text-[#00f2ff]" : "border-[#002a33] text-[#a0f0ff]/60 hover:border-[#00f2ff] hover:text-[#00f2ff]"
+                )}
+              >
+                <span className="font-bold">{m.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Sequence Length</label>
+          <div className="flex justify-between">
+            {[1, 2, 3, 4, 5].map(n => (
+              <button 
+                key={n}
+                onClick={() => setGlyphCount(n)}
+                className={cn(
+                  "w-12 h-12 flex items-center justify-center border transition-all duration-200",
+                  glyphCount === n ? "border-[#00f2ff] bg-[#00f2ff]/20 text-[#00f2ff]" : "border-[#002a33] text-[#a0f0ff]/60 hover:border-[#00f2ff] hover:text-[#00f2ff]"
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-8">
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Command Channel Override</label>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { id: "simple", label: "SIMPLE", speed: "Slower" },
+              { id: "normal", label: "NORMAL", speed: "Standard" },
+              { id: "complex", label: "COMPLEX", speed: "Faster" },
+            ].map(cmd => (
+              <button 
+                key={cmd.id}
+                onClick={() => setSpeed(cmd.id as any)}
+                className={cn(
+                  "p-2 text-center text-xs border uppercase flex flex-col gap-1 transition-all",
+                  speed === cmd.id ? "border-[#00f2ff] bg-[#00f2ff]/20 text-[#00f2ff]" : "border-[#002a33] text-[#a0f0ff]/60 hover:border-[#00f2ff] hover:text-[#00f2ff]"
+                )}
+              >
+                <span className="font-bold">{cmd.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button 
+          onClick={onStart}
+          className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-widest transition-colors flex items-center justify-center gap-2"
+        >
+          <Play size={18} /> Initiate Hack
+        </button>
+      </div>
+
+      <div className="flex gap-4">
+        <button 
+          onClick={onOpenEditor}
+          className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
+        >
+          <Database size={16} /> Glyph Library
+        </button>
+      </div>
+      
+      <div className="text-center text-xs text-[#a0f0ff]/60 flex justify-center gap-6">
+        <span>TOTAL: {stats.totalHacks}</span>
+        <span>PERFECT: {stats.perfectHacks}</span>
+      </div>
+    </motion.div>
+  );
+}
+
+// ==========================================
+// EDITOR SCREEN
+// ==========================================
+function EditorScreen({ onBack }: { onBack: () => void }) {
+  const [activeTab, setActiveTab] = useState<"glyphs" | "phrases">("glyphs");
+  const [view, setView] = useState<"list"|"create_glyph"|"create_phrase">("list");
+  
+  // Data
+  const [glyphs, setGlyphs] = useState<Glyph[]>([]);
+  const [phrases, setPhrases] = useState<GlyphPhrase[]>([]);
+  
+  // Create Glyph state
+  const [newEdges, setNewEdges] = useState<GlyphEdge[]>([]);
+  const [newName, setNewName] = useState("");
+  
+  // Create Phrase state
+  const [selectedGlyphNames, setSelectedGlyphNames] = useState<string[]>([]);
+  
+  useEffect(() => refresh(), []);
+  
+  const refresh = () => {
+    setGlyphs(getAllGlyphs());
+    setPhrases(getAllPhrases());
+  };
+
+  const handleSaveGlyph = () => {
+    if (newName.trim() === "" || newEdges.length === 0) return;
+    saveCustomGlyph({
+      id: "custom-glyph-" + Date.now(),
+      name: newName.trim().toUpperCase(),
+      edges: newEdges
+    });
+    setView("list");
+    refresh();
+  };
+
+  const handleSavePhrase = () => {
+    if (selectedGlyphNames.length === 0) return;
+    saveCustomPhrase({
+      id: "custom-phrase-" + Date.now(),
+      name: selectedGlyphNames.join(" "),
+      glyphNames: selectedGlyphNames
+    });
+    setView("list");
+    refresh();
+  };
+
+  const handleDeleteGlyph = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    deleteGlyph(id);
+    refresh();
+  };
+
+  const handleDeletePhrase = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    deleteCustomPhrase(id);
+    refresh();
+  };
+
+  const handleRestoreDefaults = () => {
+    restoreDefaultGlyphs();
+    refresh();
+  };
+
+  const handleExport = () => {
+    const data = exportGlyphLibrary();
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'glyph_library.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = () => {
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json';
+    fileInput.onchange = (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const content = event.target?.result as string;
+        try {
+          importGlyphLibrary(content);
+          refresh();
+        } catch (err) {
+          alert("Failed to import glyph library. Invalid format.");
+        }
+      };
+      reader.readAsText(file);
+    };
+    fileInput.click();
+  };
+
+  if (view === "create_glyph") {
+    return (
+      <div className="w-full max-w-md flex flex-col gap-4">
+        <button onClick={() => setView("list")} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors w-fit text-sm">
+          <ArrowLeft size={16} /> Abort
+        </button>
+        <div className="flex flex-col gap-4">
+          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">New Glyph</h2>
+          <div className="flex justify-center border border-[#003d4d] bg-[#001a21] p-4">
+             <GlyphCanvas key="create_glyph" mode="draw" edges={newEdges} width={300} height={300} onDrawComplete={e => setNewEdges(e)} />
+          </div>
+          <p className="text-xs text-center text-[#a0f0ff]/60">Draw a path connecting the nodes.</p>
+          <input 
+            type="text" placeholder="GLYPH NAME" 
+            value={newName} onChange={e=>setNewName(e.target.value)}
+            className="bg-transparent border border-[#003d4d] p-3 text-[#a0f0ff] uppercase text-center focus:outline-none focus:border-[#00f2ff]"
+          />
+          <button onClick={handleSaveGlyph} className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-3 uppercase tracking-widest">
+            Save Glyph
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === "create_phrase") {
+    return (
+      <div className="w-full max-w-md flex flex-col gap-4">
+        <button onClick={() => setView("list")} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors w-fit text-sm">
+          <ArrowLeft size={16} /> Abort
+        </button>
+        <div className="flex flex-col gap-4">
+          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">New Phrase</h2>
+          
+          <div className="border border-[#003d4d] bg-[#001a21] p-4 min-h-[100px] flex gap-2 overflow-x-auto items-center">
+            {selectedGlyphNames.length === 0 ? (
+               <span className="text-[#a0f0ff]/40 text-xs tracking-widest m-auto uppercase">Empty Sequence</span>
+            ) : (
+               selectedGlyphNames.map((name, idx) => {
+                 const g = glyphs.find(gl => gl.name === name);
+                 return (
+                   <div key={idx} className="flex flex-col items-center gap-1 shrink-0 relative group">
+                     {g ? <GlyphCanvas mode="view" edges={g.edges} width={40} height={40} /> : <div className="w-10 h-10 border border-dashed border-[#003d4d] rounded-full" />}
+                     <span className="text-[9px] uppercase tracking-wider text-[#00f2ff]">{name}</span>
+                     <button onClick={() => setSelectedGlyphNames(prev => prev.filter((_, i) => i !== idx))} className="absolute -top-1 -right-1 text-[#ff4444] bg-[#000d11] rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
+                       <X size={12}/>
+                     </button>
+                   </div>
+                 );
+               })
+            )}
+          </div>
+          
+          <h3 className="text-sm text-[#00f2ff] uppercase tracking-widest mt-2 border-b border-[#00f2ff]/10 pb-1">Dictionary</h3>
+          <div className="grid grid-cols-4 gap-2 h-[40vh] overflow-y-auto content-start">
+             {glyphs.map(g => (
+               <button 
+                 key={g.id} 
+                 onClick={() => setSelectedGlyphNames(prev => [...prev, g.name])}
+                 className="border border-[#003d4d] bg-[#001116] hover:bg-[#002a33] p-1 flex flex-col items-center transition-colors rounded"
+               >
+                 <GlyphCanvas mode="view" edges={g.edges} width={40} height={40} />
+                 <span className="text-[8px] text-[#a0f0ff]/80 tracking-wide mt-1 text-center truncate w-full">{g.name}</span>
+               </button>
+             ))}
+          </div>
+
+          <button onClick={handleSavePhrase} className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-3 uppercase tracking-widest">
+            Save Phrase
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // list view
+  return (
+    <div className="w-full max-w-md flex flex-col gap-4">
+      <div className="flex justify-between items-center">
+        <button onClick={onBack} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors text-sm">
+          <ArrowLeft size={16} /> Abort
+        </button>
+        <div className="flex bg-[#001116] border border-[#003d4d] rounded overflow-hidden">
+          <button 
+            onClick={() => setActiveTab("glyphs")} 
+            className={cn("px-4 py-1 text-xs uppercase tracking-widest transition-colors", activeTab === "glyphs" ? "bg-[#00f2ff] text-black font-bold" : "text-[#00f2ff] hover:bg-[#002a33]")}
+          >
+            Glyphs
+          </button>
+          <button 
+            onClick={() => setActiveTab("phrases")} 
+            className={cn("px-4 py-1 text-xs uppercase tracking-widest transition-colors", activeTab === "phrases" ? "bg-[#00f2ff] text-black font-bold" : "text-[#00f2ff] hover:bg-[#002a33]")}
+          >
+            Phrases
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <div className="flex justify-between items-center border-b border-[#003d4d] pb-2 flex-wrap gap-2">
+          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest">
+            {activeTab === "glyphs" ? "Glyph Library" : "Phrase Library"}
+          </h2>
+          <div className="flex gap-2 flex-wrap justify-end">
+            {activeTab === "glyphs" && (
+              <>
+                <button onClick={handleImport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title="Import Library">
+                  <Upload size={14}/> Import
+                </button>
+                <button onClick={handleExport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title="Export Library">
+                  <Download size={14}/> Export
+                </button>
+                <button onClick={handleRestoreDefaults} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors">
+                  Reset
+                </button>
+              </>
+            )}
+            <button 
+              onClick={() => {
+                if (activeTab === "glyphs") {
+                  setNewEdges([]); setNewName(""); setView("create_glyph");
+                } else {
+                  setSelectedGlyphNames([]); setView("create_phrase");
+                }
+              }} 
+              className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors"
+            >
+              <Plus size={14}/> Add
+            </button>
+          </div>
+        </div>
+        
+        {activeTab === "glyphs" ? (
+          <div className="grid grid-cols-2 gap-4 h-[60vh] overflow-y-auto">
+             {glyphs.map(g => (
+               <div key={g.id} className="border border-[#003d4d] bg-[#001a21] p-2 flex flex-col items-center relative group">
+                  <button 
+                    onClick={(e) => handleDeleteGlyph(g.id, e)}
+                    className="absolute top-2 right-2 text-[#ff4444]/70 hover:text-[#ff4444] p-2 bg-[#000d11] rounded hover:bg-[#ff4444]/20 border border-[#ff4444]/30 hover:border-[#ff4444]/50 transition-colors"
+                    title="Delete Glyph"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                  <GlyphCanvas mode="view" edges={g.edges} width={120} height={120} />
+                  <span className="text-xs text-[#a0f0ff]/80 tracking-widest mt-2 text-center">{g.name}</span>
+               </div>
+             ))}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4 h-[60vh] overflow-y-auto">
+             {phrases.map(p => (
+               <div key={p.id} className="border border-[#003d4d] bg-[#001a21] p-3 flex flex-col relative group">
+                  <button 
+                    onClick={(e) => handleDeletePhrase(p.id, e)}
+                    className="absolute top-2 right-2 text-[#ff4444]/70 hover:text-[#ff4444] p-2 bg-[#000d11] rounded hover:bg-[#ff4444]/20 border border-[#ff4444]/30 hover:border-[#ff4444]/50 transition-colors"
+                    title="Delete Phrase"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                  <div className="text-xs text-[#00f2ff] tracking-widest font-bold mb-3 pr-8">{p.name}</div>
+                  <div className="flex gap-2 overflow-x-auto pb-2">
+                    {p.glyphNames.map((n, i) => {
+                       const g = glyphs.find(gl => gl.name === n);
+                       return (
+                         <div key={i} className="flex flex-col items-center gap-1 shrink-0">
+                           {g ? <GlyphCanvas mode="view" edges={g.edges} width={40} height={40} /> : <div className="w-10 h-10 border border-[#003d4d] flex items-center justify-center text-[10px] text-[#ff4444]">?</div>}
+                           <span className="text-[8px] text-[#a0f0ff]/60 uppercase">{n}</span>
+                         </div>
+                       )
+                    })}
+                  </div>
+               </div>
+             ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// COMMAND SCREEN (Incoming Sequence)
+// ==========================================
+function CommandScreen({ sequence, speed, onComplete }: any) {
+  const [phase, setPhase] = useState<"ready" | "showing" | "done">("ready");
+  const [idx, setIdx] = useState(0);
+
+  // Timeings
+  const speedMap = { simple: 2000, normal: 1200, complex: 600 };
+  const showTime = speedMap[speed as SpeedMode];
+
+  useEffect(() => {
+    if (phase === "ready") {
+      const t = setTimeout(() => setPhase("showing"), 1500);
+      return () => clearTimeout(t);
+    }
+    
+    if (phase === "showing") {
+      if (idx < sequence.length) {
+        const t = setTimeout(() => setIdx(i => i + 1), showTime);
+        return () => clearTimeout(t);
+      } else {
+        setPhase("done");
+      }
+    }
+
+    if (phase === "done") {
+      const t = setTimeout(() => onComplete(), 1500);
+      return () => clearTimeout(t);
+    }
+  }, [phase, idx, showTime, sequence.length, onComplete]);
+
+  return (
+    <div className="flex flex-col items-center justify-center flex-1 w-full">
+       <AnimatePresence mode="wait">
+          {phase === "ready" && (
+            <motion.div key="ready" initial={{ opacity: 0 }} animate={{ opacity: 1, scale: [1, 1.1, 1] }} exit={{ opacity: 0 }}>
+               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">Incoming Glyph</h2>
+            </motion.div>
+          )}
+
+          {phase === "showing" && (
+            <motion.div key="showing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative w-[300px] h-[360px] mt-6">
+              <AnimatePresence>
+                {idx < sequence.length && (
+                  <motion.div 
+                    key={idx} 
+                    initial={{ opacity: 0 }} 
+                    animate={{ opacity: 1 }} 
+                    exit={{ opacity: 0 }} 
+                    transition={{ duration: 0.15 }}
+                    className="absolute inset-0 flex flex-col items-center"
+                  >
+                    <GlyphCanvas mode="view" edges={sequence[idx].edges} width={300} height={300} />
+                    <div className="h-6 mt-4 opacity-50 select-none text-[#a0f0ff] font-bold tracking-[0.3em] uppercase">{sequence[idx].name}</div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+
+          {phase === "done" && (
+            <motion.div key="done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">Command Channel Open</h2>
+            </motion.div>
+          )}
+       </AnimatePresence>
+    </div>
+  );
+}
+
+// ==========================================
+// PRACTICE SCREEN (User Draw)
+// ==========================================
+function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplete: (res: PracticeResult[])=>void }) {
+  const [phase, setPhase] = useState<"drawing" | "waiting" | "reviewing">("drawing");
+  const [idx, setIdx] = useState(0);
+  const [results, setResults] = useState<PracticeResult[]>([]);
+  const [startTime, setStartTime] = useState(Date.now());
+  const [reviewResult, setReviewResult] = useState<"pass"|"fail"|null>(null);
+  
+  const timeLimits: { [key: number]: number } = { 1: 20000, 2: 20000, 3: 18000, 4: 16000, 5: 15000 };
+  const maxTime = timeLimits[sequence.length] || 15000;
+  
+  const [overallStartTime] = useState(Date.now());
+  const [timeLeft, setTimeLeft] = useState(maxTime);
+
+  useEffect(() => {
+    if (phase !== "drawing") return;
+    
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - overallStartTime;
+      const remaining = Math.max(0, maxTime - elapsed);
+      setTimeLeft(remaining);
+      
+      if (remaining === 0) {
+        clearInterval(interval);
+        setResults(prev => {
+            const currentResults = [...prev];
+            for (let i = currentResults.length; i < sequence.length; i++) {
+                currentResults.push({
+                    glyph: sequence[i],
+                    drawnEdges: [],
+                    success: false,
+                    timeMs: maxTime
+                });
+            }
+            return currentResults;
+        });
+        setPhase("waiting");
+      }
+    }, 50);
+    
+    return () => clearInterval(interval);
+  }, [phase, overallStartTime, maxTime, sequence]);
+
+  const handleDraw = (drawnEdges: GlyphEdge[]) => {
+    if (phase !== "drawing") return;
+    const timeMs = Date.now() - startTime;
+    const target = sequence[idx];
+    const success = edgesMatch(drawnEdges, target.edges);
+    
+    setResults(prev => {
+      const newRes = { glyph: target, drawnEdges, success, timeMs };
+      const nextResults = [...prev, newRes];
+      
+      if (idx + 1 < sequence.length) {
+        setIdx(idx + 1);
+        setStartTime(Date.now());
+      } else {
+        setPhase("waiting");
+      }
+      return nextResults;
+    });
+  };
+
+  const handleUndo = () => {
+    if (phase !== "drawing") return;
+    if (idx > 0) {
+      setIdx(idx - 1);
+      setResults(prev => prev.slice(0, -1));
+      setStartTime(Date.now());
+    }
+  };
+
+  useEffect(() => {
+    if (phase === "waiting") {
+      const t = setTimeout(() => {
+        setPhase("reviewing");
+        setIdx(0);
+      }, 2000);
+      return () => clearTimeout(t);
+    }
+    
+    if (phase === "reviewing") {
+      if (idx < sequence.length) {
+        const success = results[idx]?.success;
+        setReviewResult(success ? "pass" : "fail");
+        
+        const t = setTimeout(() => {
+          setReviewResult(null);
+          setIdx(i => i + 1);
+        }, 1200);
+        return () => clearTimeout(t);
+      } else {
+        onComplete(results);
+      }
+    }
+  }, [phase, idx, sequence.length, results, onComplete]);
+
+  const formatTime = (ms: number) => {
+    const s = Math.floor(ms / 1000);
+    const ms100 = Math.floor((ms % 1000) / 10);
+    return `${s}.${ms100.toString().padStart(2, '0')}`;
+  };
+
+  const isLowTime = timeLeft < 5000;
+
+  return (
+    <div className="flex flex-col items-center justify-center flex-1 w-full relative">
+       {phase === "drawing" && (
+         <>
+           <div className={cn("absolute top-2 w-full text-center text-xl font-mono font-bold tracking-widest", isLowTime ? "text-[#ff4444]" : "text-[#00f2ff]")}>
+             {formatTime(timeLeft)}
+           </div>
+           <div className="absolute top-12 flex w-full justify-center gap-2">
+             {sequence.map((_, i) => (
+               <div key={i} className={cn("h-1 w-8 transition-colors", i < idx ? "bg-[#00f2ff]/30" : i === idx ? "bg-[#00f2ff]" : "bg-[#003d4d]")} />
+             ))}
+           </div>
+         </>
+       )}
+
+       {phase === "reviewing" && (
+         <div className="absolute top-4 flex w-full justify-center gap-4 z-20">
+           {sequence.map((target, i) => {
+             let wordColor = "text-[#a0f0ff]/50";
+             let currentClass = "opacity-50 blur-[1px]";
+             if (i < idx) {
+               wordColor = results[i].success ? "text-[#ffd700]" : "text-[#ff4444]";
+               currentClass = "opacity-100 blur-0";
+             } else if (i === idx) {
+               if (reviewResult) {
+                 wordColor = reviewResult === "pass" ? "text-[#ffd700]" : "text-[#ff4444]";
+               }
+               currentClass = "opacity-100 blur-0 ring-1 ring-[#00f2ff] ring-offset-2 ring-offset-[#000d11] rounded-[4px]";
+             }
+             
+             return (
+               <div key={i} className="flex flex-col items-center gap-2">
+                 <div className={cn("transition-all duration-300 p-1", currentClass)}>
+                    <GlyphCanvas mode="view" edges={target.edges} width={40} height={40} />
+                 </div>
+                 <div className={cn("text-[9px] font-bold uppercase tracking-wider transition-colors", wordColor)}>
+                   {target.name}
+                 </div>
+               </div>
+             )
+           })}
+         </div>
+       )}
+
+       {phase === "drawing" && idx > 0 && (
+         <button 
+           onClick={handleUndo}
+           className="absolute top-24 px-4 py-1 text-xs border border-[#00f2ff]/50 text-[#00f2ff]/80 hover:bg-[#00f2ff]/20 hover:text-[#00f2ff] transition-colors tracking-widest uppercase rounded"
+         >
+           Undo
+         </button>
+       )}
+       
+       <div className="relative flex flex-col items-center w-[300px] h-[360px] mt-6">
+         {phase === "drawing" && (
+           <GlyphCanvas key={idx} mode="draw" edges={[]} width={300} height={300} onDrawComplete={handleDraw} />
+         )}
+
+         {phase === "waiting" && (
+           <div className="w-[300px] h-[360px] flex flex-col items-center">
+             <div className="w-[300px] h-[300px] flex items-center justify-center">
+               <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">Processing...</div>
+             </div>
+           </div>
+         )}
+
+         {phase === "reviewing" && idx < sequence.length && (
+           <div className="absolute inset-0 flex flex-col items-center">
+             <AnimatePresence>
+               <motion.div
+                 key={`review-${idx}`}
+                 initial={{ opacity: 0 }} 
+                 animate={{ opacity: 1 }} 
+                 exit={{ opacity: 0 }} 
+                 transition={{ duration: 0.15 }}
+                 className="absolute inset-0 flex flex-col items-center"
+               >
+                 <GlyphCanvas mode="view" edges={results[idx]?.drawnEdges || []} width={300} height={300} />
+                 <div className="h-6 mt-4 opacity-70 select-none text-[#a0f0ff] font-bold tracking-[0.3em] uppercase">{sequence[idx].name}</div>
+               </motion.div>
+             </AnimatePresence>
+             
+             <AnimatePresence>
+               {reviewResult && (
+                 <motion.div 
+                   initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
+                   className={cn(
+                     "absolute inset-0 flex items-center justify-center font-bold text-4xl tracking-widest z-10 bg-[#000d11]/80 backdrop-blur-sm",
+                     reviewResult === "pass" ? "text-[#ffd700]" : "text-[#ff4444]"
+                   )}
+                 >
+                   {reviewResult === "pass" ? "SUCCESS" : "FAILED"}
+                 </motion.div>
+               )}
+             </AnimatePresence>
+           </div>
+         )}
+       </div>
+    </div>
+  );
+}
+
+// ==========================================
+// RESULT SCREEN
+// ==========================================
+function ResultScreen({ results, speed, onRestart }: any) {
+  const correct = results.filter((r:any) => r.success).length;
+  const total = results.length;
+  const time = results.reduce((acc:number, r:any) => acc + r.timeMs, 0) / 1000;
+  
+  // Calculate fake AP or score
+  const score = Math.round((correct / total) * 1000 + (total === correct ? (30 - time) * 10 : 0));
+  
+  // Save stats
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem("ingress_stats") || '{"totalHacks":0,"perfectHacks":0}');
+      s.totalHacks += 1;
+      if (correct === total) s.perfectHacks += 1;
+      localStorage.setItem("ingress_stats", JSON.stringify(s));
+    } catch(e) {}
+  }, []);
+
+  return (
+    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md flex flex-col gap-6">
+      <div className="text-center mb-4">
+        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">Hack Complete</h2>
+        <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">{correct}<span className="text-[#00f2ff]/50 text-3xl"> / </span>{total}</div>
+        <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">Glyphs Correct</p>
+      </div>
+
+      <div className="bg-[#001d24] border border-[#003d4d] rounded p-6">
+        <div className="flex justify-between border-b border-[#002a33] pb-2 mb-2 text-sm">
+          <span className="text-[#a0f0ff]/60 uppercase">Total Time</span>
+          <span className="text-[#bb00ff] font-bold">{time.toFixed(1)}s</span>
+        </div>
+        <div className="flex justify-between border-b border-[#002a33] pb-2 mb-2 text-sm">
+          <span className="text-[#a0f0ff]/60 uppercase">Speed Bonus</span>
+          <span className="text-[#00f2ff] font-bold">{total === correct && time < 15 ? "ACTIVE" : "NONE"}</span>
+        </div>
+        <div className="flex justify-between pt-2 text-lg">
+          <span className="text-[#a0f0ff]/60 tracking-wider">AP RECEIVED</span>
+          <span className="text-[#00f2ff] font-bold">+{Math.max(score, 0)}</span>
+        </div>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {results.map((r:any, i:number) => (
+          <div key={i} className="flex flex-col items-center shrink-0 border border-[#003d4d] p-2 bg-[#001d24]">
+             <GlyphCanvas mode="view" edges={r.drawnEdges} width={60} height={60} />
+             <div className="text-[10px] text-[#a0f0ff]/80 tracking-widest mt-2">{r.glyph.name}</div>
+             {r.success ? <Check size={14} className="text-[#00f2ff] mt-1"/> : <X size={14} className="text-[#ff4444] mt-1"/>}
+          </div>
+        ))}
+      </div>
+
+      <button onClick={onRestart} className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full mt-4">
+        Acknowledge
+      </button>
+    </motion.div>
+  );
+}
+
