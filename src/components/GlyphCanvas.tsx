@@ -48,7 +48,8 @@ function getNodeHitRadius(
     if (phase === "start") {
       return Math.min(56, Math.max(44, w * 0.13)); // first-node tap (finger)
     }
-    return Math.min(40, Math.max(22, w * 0.075)); // drag / chain nodes — still roomy, less than start
+    // Chaining: keep tighter than start to reduce accidental snapping to neighboring nodes.
+    return Math.min(26, Math.max(16, w * 0.048));
   };
 
   return baseCssPx();
