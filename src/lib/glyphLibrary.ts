@@ -1,55 +1,41 @@
-import { Glyph, normalizeEdge, nodesToEdges, GlyphEdge } from './glyphNodes';
+import { Glyph, normalizeEdge } from './glyphNodes';
+import defaultGlyphLibraryJson from './glyph_library.json';
 
-// Define the comprehensive standard Ingress glyphs using our 11-node mapping.
-// NODE MAPPING:
-// 0:Top, 1:TR, 2:BR, 3:Bot, 4:BL, 5:TL
-// 6:Center, 7:InnerTL, 8:InnerTR, 9:InnerBL, 10:InnerBR
-export const DEFAULT_GLYPHS_DATA = [
-  { name: 'ALL', path: [0, 1, 2, 3, 4, 5, 0] },
-  { name: 'CREATE', path: [4, 6, 2, 3, 4] },
-  { name: 'DESTROY', path: [5, 6, 1, 0, 5] },
-  { name: 'HUMAN', path: [0, 7, 9, 3] },
-  { name: 'ALIEN', path: [0, 8, 10, 3] },
-  { name: 'SHAPERS', path: [0, 8, 10, 3] }, // alias of ALIEN
-  { name: 'CIVILIZATION', path: [0, 8, 10, 3, 9, 7, 0] },
-  { name: 'OPEN', path: [5, 0, 1] },
-  { name: 'CLOSE', path: [4, 3, 2] },
-  { name: 'DEFEND', path: [5, 6, 1] },
-  { name: 'ATTACK', path: [0, 6, 2] },
-  { name: 'PORTAL', path: [7, 8, 10, 9, 7] },
-  { name: 'MESSAGE', path: [5, 1, 8, 6, 7, 5] },
-  { name: 'PATH', path: [4, 9, 10, 2] },
-  { name: 'JOURNEY', path: [4, 9, 10, 2] }, // alias
-  { name: 'TRUTH', path: [4, 9, 6, 10, 2, 3, 4] },
-  { name: 'TECHNOLOGY', path: [1, 8, 6, 10, 2, 1] },
-  { name: 'NATURE', path: [5, 7, 6, 9, 4, 5] },
-  { name: 'DATA', path: [5, 7, 8, 1] },
-  { name: 'KEY', path: [0, 8, 1, 2, 10, 3] },
-  { name: 'LINK', path: [4, 9, 7, 8, 10, 2] },
-  { name: 'FIELD', path: [4, 6, 2, 3, 4] }, // visually same as create in some contexts, but distinct in real ingress. We will use a variant:
-  { name: 'XM', path: [5, 7, 0, 8, 1] },
-  { name: 'CHAOS', path: [5, 4, 9, 6, 7, 5] },
-  { name: 'HARMONY', path: [5, 7, 9, 10, 8, 1, 6, 5] },
-  { name: 'ENLIGHTENED', path: [5, 7, 8, 1, 6, 10, 9, 4, 6, 5] },
-  { name: 'RESISTANCE', path: [5, 0, 1, 8, 10, 3, 4, 9, 7, 5] },
-  { name: 'BEGIN', path: [6, 8, 10, 9, 6] },
-  { name: 'END', path: [6, 7, 9, 10, 6] },
-  { name: 'COMPLEX', path: [0, 1, 2, 3, 4, 5, 0, 7, 9, 3, 10, 8, 0] },
-  { name: 'SIMPLE', path: [5, 6, 1] },
-  { name: 'MIND', path: [4, 6, 2, 3, 4] }, // alias of create
-  { name: 'SOUL', path: [4, 6, 2, 3, 4] }, // close to create
-  { name: 'IDEAS', path: [5, 6, 2, 3, 4, 9, 5] },
-  { name: 'DISCOVER', path: [0, 8, 2, 3, 4, 7, 0] },
-  { name: 'PEACE', path: [4, 9, 7, 8, 10, 2, 3, 4] },
-  { name: 'WAR', path: [5, 6, 1, 0, 5] }, // alias of destroy
-  { name: 'CLEAR', path: [5, 7, 9, 4] }
-];
+interface GlyphLibraryFileV2 {
+  version?: number;
+  glyphs: unknown[];
+}
 
-export const DEFAULT_GLYPHS: Glyph[] = DEFAULT_GLYPHS_DATA.map(g => ({
-  id: `default-${g.name.toLowerCase()}`,
-  name: g.name,
-  edges: nodesToEdges(g.path)
-}));
+function buildDefaultGlyphsFromJson(glyphs: unknown): Glyph[] {
+  if (!Array.isArray(glyphs)) return [];
+  const result: Glyph[] = [];
+  let i = 0;
+  for (const raw of glyphs) {
+    if (!raw || typeof raw !== 'object') continue;
+    const g = raw as Partial<Glyph>;
+    if (!g.name || typeof g.name !== 'string' || !Array.isArray(g.edges)) continue;
+    const edges = g.edges.filter(
+      (e): e is { from: number; to: number } =>
+        !!e &&
+        typeof e === 'object' &&
+        typeof (e as Glyph['edges'][number]).from === 'number' &&
+        typeof (e as Glyph['edges'][number]).to === 'number'
+    );
+    if (edges.length === 0) continue;
+    result.push({
+      id: `default-${i}`,
+      name: g.name,
+      edges: edges.map((e) => normalizeEdge(e.from, e.to)),
+    });
+    i += 1;
+  }
+  return result;
+}
+
+/** Bundled default glyph set from `glyph_library.json` (stable ids `default-0` … for hide/restore logic). */
+export const DEFAULT_GLYPHS: Glyph[] = buildDefaultGlyphsFromJson(
+  (defaultGlyphLibraryJson as GlyphLibraryFileV2).glyphs
+);
 
 // A robust set of known Ingress glyph sequences mapped to lengths.
 export const STANDARD_SEQUENCES = [

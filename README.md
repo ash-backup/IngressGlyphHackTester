@@ -2,7 +2,7 @@
 
 Practice drawing and memorizing Ingress glyphs with customizable sequences and speed tracking. Built with Vite, React 19, and Tailwind CSS.
 
-## Run locally
+## Run locally.
 
 **Prerequisites:** Node.js (LTS recommended)
 
