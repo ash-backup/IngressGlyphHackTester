@@ -17,6 +17,43 @@ interface GlyphCanvasProps {
   revealSpeedMs?: number;
 }
 
+/** Convert client coordinates into canvas-internal pixel space (handles CSS sizing vs canvas width/height). */
+function clientToCanvasPixel(
+  e: Pick<React.PointerEvent, 'clientX' | 'clientY'>,
+  rect: DOMRect,
+  canvasWidth: number,
+  canvasHeight: number
+): { px: number; py: number } {
+  const px = ((e.clientX - rect.left) / rect.width) * canvasWidth;
+  const py = ((e.clientY - rect.top) / rect.height) * canvasHeight;
+  return { px, py };
+}
+
+function getNodeHitRadius(
+  pointerType: string | undefined,
+  phase: "start" | "continue"
+): number {
+  const isTouch = pointerType === "touch";
+  const w = typeof window !== "undefined" ? window.innerWidth : 400;
+  // Optional: prefers larger targets on coarse pointers (covers some hybrid devices)
+  const coarse =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+
+  const baseCssPx = (): number => {
+    if (!isTouch && !coarse) {
+      return Math.min(48, Math.max(14, w * 0.035)); // precise pointer
+    }
+    if (phase === "start") {
+      return Math.min(56, Math.max(44, w * 0.13)); // first-node tap (finger)
+    }
+    return Math.min(40, Math.max(22, w * 0.075)); // drag / chain nodes — still roomy, less than start
+  };
+
+  return baseCssPx();
+}
+
 export default function GlyphCanvas({
   mode,
   edges,
@@ -60,25 +97,41 @@ export default function GlyphCanvas({
     y: ny * height,
   });
 
-  // Find node near pixel coordinates
-  const getNearestNode = (px: number, py: number): number | null => {
-    const RADIUS = 14; // hit radius (reduced to avoid mis-snapping in narrow paths)
+  /** Nearest node within radius (canvas pixels). Prefer closest when several nodes overlap Slop regions. */
+  const getNearestNode = (
+    px: number,
+    py: number,
+    pointerType: string | undefined,
+    phase: "start" | "continue"
+  ): number | null => {
+    const diagonalScale =
+      Math.sqrt(width * width + height * height) / Math.SQRT2;
+    const ref = diagonalScale || 300;
+    const radiusCssEquivalent = getNodeHitRadius(pointerType, phase);
+    const RADIUS = (radiusCssEquivalent / 300) * ref;
+
+    let bestId: number | null = null;
+    let bestDistSq = RADIUS * RADIUS;
     for (const node of GLYPH_NODES) {
       const pos = getPixelPos(node.x, node.y);
-      const dist = Math.sqrt(Math.pow(pos.x - px, 2) + Math.pow(pos.y - py, 2));
-      if (dist < RADIUS) return node.id;
+      const dx = pos.x - px;
+      const dy = pos.y - py;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq;
+        bestId = node.id;
+      }
     }
-    return null;
+    return bestId;
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (mode !== "draw") return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
+    const { px, py } = clientToCanvasPixel(e, rect, width, height);
 
-    const nodeId = getNearestNode(px, py);
+    const nodeId = getNearestNode(px, py, e.pointerType, "start");
     if (nodeId !== null) {
       setIsDrawing(true);
       setActiveNode(nodeId);
@@ -92,12 +145,11 @@ export default function GlyphCanvas({
     if (!isDrawing || mode !== "draw") return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    
+    const { px, py } = clientToCanvasPixel(e, rect, width, height);
+
     setPointerPos({ x: px, y: py });
 
-    const nodeId = getNearestNode(px, py);
+    const nodeId = getNearestNode(px, py, e.pointerType, "continue");
     if (nodeId !== null && nodeId !== activeNode) {
       const activeData = GLYPH_NODES.find(n => n.id === activeNode)!;
       const targetData = GLYPH_NODES.find(n => n.id === nodeId)!;

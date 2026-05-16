@@ -37,7 +37,7 @@ export default function App() {
   };
 
   return (
-    <div className="font-sans min-h-screen bg-[#000d11] text-[#a0f0ff] overflow-hidden select-none flex flex-col pt-10 px-4 pb-20 items-center">
+    <div className="font-sans h-full min-h-0 max-h-full touch-none bg-[#000d11] text-[#a0f0ff] overflow-hidden select-none flex flex-col pt-10 px-4 pb-20 items-center">
       {screen === "setup" && (
         <SetupScreen 
           glyphCount={glyphCount} setGlyphCount={setGlyphCount}
