@@ -118,6 +118,7 @@ export default function App() {
 
       {screen === "exam_result" && (
         <ExamResultScreen
+          questions={examQuestions}
           answers={examAnswers}
           elapsedMs={examElapsedMs}
           onConfirm={() => setScreen("setup")}
@@ -1042,10 +1043,12 @@ function ExamScreen({
 // EXAM RESULT SCREEN
 // ==========================================
 function ExamResultScreen({
+  questions,
   answers,
   elapsedMs,
   onConfirm,
 }: {
+  questions: ExamQuestion[];
   answers: ExamAnswer[];
   elapsedMs: number;
   onConfirm: () => void;
@@ -1053,6 +1056,11 @@ function ExamResultScreen({
   const score = scoreExam(answers);
   const correctCount = answers.filter((a) => a.correct).length;
   const totalQuestions = answers.length;
+
+  const wrongItems = answers
+    .filter((a) => !a.correct)
+    .map((a) => ({ answer: a, question: questions[a.questionIndex] }))
+    .filter((item): item is { answer: ExamAnswer; question: ExamQuestion } => !!item.question);
 
   const formatTime = (ms: number) => {
     const s = Math.floor(ms / 1000);
@@ -1064,9 +1072,9 @@ function ExamResultScreen({
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="w-full max-w-md flex flex-col gap-6"
+      className="w-full max-w-md flex flex-col flex-1 min-h-0 gap-4"
     >
-      <div className="text-center mb-4">
+      <div className="text-center shrink-0">
         <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">考试完成</h2>
         <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">
           {score}
@@ -1077,16 +1085,46 @@ function ExamResultScreen({
         </p>
       </div>
 
-      <div className="bg-[#001d24] border border-[#003d4d] rounded p-6">
+      <div className="bg-[#001d24] border border-[#003d4d] rounded p-4 shrink-0">
         <div className="flex justify-between text-sm">
           <span className="text-[#a0f0ff]/60 uppercase">总用时</span>
           <span className="text-[#bb00ff] font-bold font-mono">{formatTime(elapsedMs)}</span>
         </div>
       </div>
 
+      {wrongItems.length > 0 ? (
+        <div className="flex flex-col flex-1 min-h-0 gap-2">
+          <h3 className="text-xs uppercase tracking-widest text-[#ff4444] shrink-0">
+            错题回顾 ({wrongItems.length})
+          </h3>
+          <div className="flex-1 min-h-0 overflow-y-auto touch-auto overscroll-contain space-y-3 pr-1">
+            {wrongItems.map(({ answer, question }) => (
+              <div
+                key={answer.questionIndex}
+                className="flex items-center gap-4 border border-[#003d4d] bg-[#001116] p-3 rounded"
+              >
+                <div className="shrink-0 border border-[#003d4d] bg-[#001a21] p-2">
+                  <GlyphCanvas mode="view" edges={question.glyph.edges} width={72} height={72} />
+                </div>
+                <div className="flex flex-col gap-1 min-w-0">
+                  <span className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50">正确答案</span>
+                  <span className="text-sm font-bold uppercase tracking-wider text-[#00f2ff] truncate">
+                    {question.correctName}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="text-center text-sm text-[#00f2ff]/60 uppercase tracking-widest shrink-0">
+          全部答对！
+        </div>
+      )}
+
       <button
         onClick={onConfirm}
-        className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full"
+        className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full shrink-0"
       >
         确认
       </button>
