@@ -1,12 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Play, Database, Award, ArrowLeft, Plus, Check, X, Trash2, Download, Upload } from 'lucide-react';
+import { Settings, Play, Database, Award, ArrowLeft, Plus, Check, X, Trash2, Download, Upload, GraduationCap } from 'lucide-react';
+import {
+  generateExamQuestions,
+  scoreExam,
+  EXAM_QUESTION_COUNT,
+  EXAM_PREP_COUNTDOWN_MS,
+  EXAM_QUESTION_TIME_MS,
+  ExamQuestion,
+  ExamAnswer,
+} from './lib/examMode';
 import GlyphCanvas from './components/GlyphCanvas';
 import { edgesMatch, GlyphEdge, Glyph } from './lib/glyphNodes';
 import { getAllGlyphs, getTestSequence, TestMode, GlyphPhrase, getAllPhrases, saveCustomPhrase, deleteCustomPhrase, saveCustomGlyph, deleteGlyph, restoreDefaultGlyphs, exportGlyphLibrary, importGlyphLibrary } from './lib/glyphLibrary';
 import { cn } from './lib/utils';
 
-type AppScreen = "setup" | "editor" | "command" | "practice" | "result";
+type AppScreen = "setup" | "editor" | "command" | "practice" | "result" | "exam" | "exam_result";
 type SpeedMode = "simple" | "normal" | "complex";
 
 interface PracticeResult {
@@ -23,6 +32,9 @@ export default function App() {
   const [testMode, setTestMode] = useState<TestMode>("original");
   const [sequence, setSequence] = useState<Glyph[]>([]);
   const [results, setResults] = useState<PracticeResult[]>([]);
+  const [examQuestions, setExamQuestions] = useState<ExamQuestion[]>([]);
+  const [examAnswers, setExamAnswers] = useState<ExamAnswer[]>([]);
+  const [examElapsedMs, setExamElapsedMs] = useState(0);
   
   // Start practice
   const handleStart = () => {
@@ -36,6 +48,18 @@ export default function App() {
     setScreen("command");
   };
 
+  const handleStartExam = () => {
+    const questions = generateExamQuestions();
+    if (questions.length < EXAM_QUESTION_COUNT) {
+      alert("图形库不足，无法开始考试。请先在编辑器中添加更多图形。");
+      return;
+    }
+    setExamQuestions(questions);
+    setExamAnswers([]);
+    setExamElapsedMs(0);
+    setScreen("exam");
+  };
+
   return (
     <div className="font-sans h-full min-h-0 max-h-full touch-none bg-[#000d11] text-[#a0f0ff] overflow-hidden select-none flex flex-col pt-10 px-4 pb-20 items-center">
       {screen === "setup" && (
@@ -44,6 +68,7 @@ export default function App() {
           speed={speed} setSpeed={setSpeed}
           testMode={testMode} setTestMode={setTestMode}
           onStart={handleStart}
+          onStartExam={handleStartExam}
           onOpenEditor={() => setScreen("editor")}
         />
       )}
@@ -79,6 +104,25 @@ export default function App() {
           onRestart={() => setScreen("setup")}
         />
       )}
+
+      {screen === "exam" && (
+        <ExamScreen
+          questions={examQuestions}
+          onComplete={(answers, elapsedMs) => {
+            setExamAnswers(answers);
+            setExamElapsedMs(elapsedMs);
+            setScreen("exam_result");
+          }}
+        />
+      )}
+
+      {screen === "exam_result" && (
+        <ExamResultScreen
+          answers={examAnswers}
+          elapsedMs={examElapsedMs}
+          onConfirm={() => setScreen("setup")}
+        />
+      )}
     </div>
   );
 }
@@ -86,7 +130,7 @@ export default function App() {
 // ==========================================
 // SETUP SCREEN
 // ==========================================
-function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onOpenEditor }: any) {
+function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onStartExam, onOpenEditor }: any) {
   // Load basic stats
   const [stats, setStats] = useState({ totalHacks: 0, perfectHacks: 0 });
   useEffect(() => {
@@ -174,6 +218,12 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
       </div>
 
       <div className="flex gap-4">
+        <button 
+          onClick={onStartExam}
+          className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
+        >
+          <GraduationCap size={16} /> 考试模式
+        </button>
         <button 
           onClick={onOpenEditor}
           className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
@@ -805,6 +855,240 @@ function ResultScreen({ results, speed, onRestart }: any) {
 
       <button onClick={onRestart} className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full mt-4">
         Acknowledge
+      </button>
+    </motion.div>
+  );
+}
+
+// ==========================================
+// EXAM SCREEN
+// ==========================================
+function ExamScreen({
+  questions,
+  onComplete,
+}: {
+  questions: ExamQuestion[];
+  onComplete: (answers: ExamAnswer[], elapsedMs: number) => void;
+}) {
+  const [phase, setPhase] = useState<"countdown" | "active" | "finishing">("countdown");
+  const [countdownSec, setCountdownSec] = useState(EXAM_PREP_COUNTDOWN_MS / 1000);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [answers, setAnswers] = useState<ExamAnswer[]>([]);
+  const [questionTimeLeft, setQuestionTimeLeft] = useState(EXAM_QUESTION_TIME_MS);
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  const examStartRef = useRef<number | null>(null);
+  const questionStartRef = useRef<number | null>(null);
+  const answeredRef = useRef(false);
+  const answersRef = useRef<ExamAnswer[]>([]);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const formatTime = (ms: number) => {
+    const s = Math.floor(ms / 1000);
+    const ms100 = Math.floor((ms % 1000) / 10);
+    return `${s}.${ms100.toString().padStart(2, "0")}`;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "countdown") return;
+
+    if (countdownSec <= 1) {
+      const t = setTimeout(() => {
+        examStartRef.current = Date.now();
+        questionStartRef.current = Date.now();
+        setPhase("active");
+      }, 1000);
+      return () => clearTimeout(t);
+    }
+
+    const t = setTimeout(() => setCountdownSec((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phase, countdownSec]);
+
+  const submitAnswer = (selectedName: string | null, timedOut: boolean) => {
+    if (answeredRef.current || phase !== "active") return;
+
+    const question = questions[questionIndex];
+    if (!question) return;
+
+    answeredRef.current = true;
+
+    const newAnswer: ExamAnswer = {
+      questionIndex,
+      selectedName,
+      correct: !timedOut && selectedName === question.correctName,
+      timedOut,
+    };
+
+    const nextAnswers = [...answersRef.current, newAnswer];
+    answersRef.current = nextAnswers;
+    setAnswers(nextAnswers);
+
+    const isLast = questionIndex + 1 >= questions.length;
+
+    advanceTimerRef.current = setTimeout(() => {
+      advanceTimerRef.current = null;
+      if (isLast) {
+        const totalElapsed = examStartRef.current ? Date.now() - examStartRef.current : 0;
+        setPhase("finishing");
+        onComplete(nextAnswers, totalElapsed);
+      } else {
+        setQuestionIndex((i) => i + 1);
+        setQuestionTimeLeft(EXAM_QUESTION_TIME_MS);
+        questionStartRef.current = Date.now();
+        answeredRef.current = false;
+      }
+    }, 300);
+  };
+
+  useEffect(() => {
+    if (phase !== "active") return;
+
+    const interval = setInterval(() => {
+      if (examStartRef.current) {
+        setElapsedMs(Date.now() - examStartRef.current);
+      }
+      if (questionStartRef.current && !answeredRef.current) {
+        const remaining = Math.max(0, EXAM_QUESTION_TIME_MS - (Date.now() - questionStartRef.current));
+        setQuestionTimeLeft(remaining);
+        if (remaining === 0) {
+          submitAnswer(null, true);
+        }
+      }
+    }, 50);
+
+    return () => clearInterval(interval);
+  }, [phase, questionIndex, questions]);
+
+  const question = questions[questionIndex];
+  const questionSec = Math.ceil(questionTimeLeft / 1000);
+  const isLowTime = questionTimeLeft < 2000;
+
+  if (phase === "countdown") {
+    return (
+      <div className="flex flex-col items-center justify-center flex-1 w-full">
+        <motion.div
+          key={countdownSec}
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="text-7xl font-bold text-[#00f2ff] tracking-widest"
+        >
+          {countdownSec}
+        </motion.div>
+        <p className="text-sm text-[#a0f0ff]/60 mt-4 uppercase tracking-widest">考试即将开始</p>
+      </div>
+    );
+  }
+
+  if (phase === "finishing" || !question) {
+    return (
+      <div className="flex flex-col items-center justify-center flex-1 w-full">
+        <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">Processing...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center flex-1 w-full max-w-md gap-4">
+      <div className="w-full flex justify-between items-center text-xs uppercase tracking-widest">
+        <span className="text-[#a0f0ff]/60">
+          题目 <span className="text-[#00f2ff] font-bold">{questionIndex + 1}</span> / {questions.length}
+        </span>
+        <span className="text-[#a0f0ff]/60">
+          用时 <span className="text-[#bb00ff] font-mono font-bold">{formatTime(elapsedMs)}</span>
+        </span>
+      </div>
+
+      <div className={cn(
+        "w-full text-center text-2xl font-mono font-bold tracking-widest transition-colors",
+        isLowTime ? "text-[#ff4444]" : "text-[#00f2ff]"
+      )}>
+        {questionSec}s
+      </div>
+
+      <div className="w-full h-1 bg-[#003d4d] rounded overflow-hidden">
+        <div
+          className={cn("h-full transition-all duration-100", isLowTime ? "bg-[#ff4444]" : "bg-[#00f2ff]")}
+          style={{ width: `${(questionTimeLeft / EXAM_QUESTION_TIME_MS) * 100}%` }}
+        />
+      </div>
+
+      <div className="flex justify-center border border-[#003d4d] bg-[#001a21] p-4 w-full">
+        <GlyphCanvas mode="view" edges={question.glyph.edges} width={260} height={260} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 w-full">
+        {question.options.map((option) => (
+          <button
+            key={option}
+            onClick={() => submitAnswer(option, false)}
+            className="border border-[#003d4d] bg-[#001116] hover:bg-[#002a33] hover:border-[#00f2ff] p-4 text-sm uppercase tracking-wider text-[#a0f0ff] transition-colors text-center"
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// EXAM RESULT SCREEN
+// ==========================================
+function ExamResultScreen({
+  answers,
+  elapsedMs,
+  onConfirm,
+}: {
+  answers: ExamAnswer[];
+  elapsedMs: number;
+  onConfirm: () => void;
+}) {
+  const score = scoreExam(answers);
+  const correctCount = answers.filter((a) => a.correct).length;
+  const totalQuestions = answers.length;
+
+  const formatTime = (ms: number) => {
+    const s = Math.floor(ms / 1000);
+    const ms100 = Math.floor((ms % 1000) / 10);
+    return `${s}.${ms100.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="w-full max-w-md flex flex-col gap-6"
+    >
+      <div className="text-center mb-4">
+        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">考试完成</h2>
+        <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">
+          {score}
+          <span className="text-[#00f2ff]/50 text-3xl"> / 100</span>
+        </div>
+        <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">
+          答对 {correctCount} / {totalQuestions} 题
+        </p>
+      </div>
+
+      <div className="bg-[#001d24] border border-[#003d4d] rounded p-6">
+        <div className="flex justify-between text-sm">
+          <span className="text-[#a0f0ff]/60 uppercase">总用时</span>
+          <span className="text-[#bb00ff] font-bold font-mono">{formatTime(elapsedMs)}</span>
+        </div>
+      </div>
+
+      <button
+        onClick={onConfirm}
+        className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full"
+      >
+        确认
       </button>
     </motion.div>
   );
