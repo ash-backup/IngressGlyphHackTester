@@ -35,24 +35,24 @@ function getNodeHitRadius(
 ): number {
   const isTouch = pointerType === "touch";
   const w = typeof window !== "undefined" ? window.innerWidth : 400;
-  // Optional: prefers larger targets on coarse pointers (covers some hybrid devices)
   const coarse =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(pointer: coarse)").matches;
 
-  const baseCssPx = (): number => {
-    if (!isTouch && !coarse) {
-      return Math.min(48, Math.max(14, w * 0.035)); // precise pointer
-    }
+  if (!isTouch && !coarse) {
     if (phase === "start") {
-      return Math.min(56, Math.max(44, w * 0.13)); // first-node tap (finger)
+      return Math.min(48, Math.max(14, w * 0.035));
     }
-    // Chaining: keep tighter than start to reduce accidental snapping to neighboring nodes.
-    return Math.min(26, Math.max(16, w * 0.048));
-  };
+    // Mouse/stylus chaining: smaller than first tap so strokes between close nodes don't snap.
+    return Math.min(20, Math.max(9, w * 0.02));
+  }
 
-  return baseCssPx();
+  if (phase === "start") {
+    return Math.min(56, Math.max(44, w * 0.13));
+  }
+  // Touch chaining: much tighter than first-node tap.
+  return Math.min(16, Math.max(9, w * 0.026));
 }
 
 export default function GlyphCanvas({
@@ -170,7 +170,7 @@ export default function GlyphCanvas({
         // cross product for colinearity checks. 
         // Math.abs(cross) / len is the perpendicular distance from the node to the line
         const cross = dx * ndy - dy * ndx;
-        if (Math.abs(cross) / len < 0.035) { // Reduced hit tolerance to prevent intermediate mis-snapping
+        if (Math.abs(cross) / len < 0.026) {
           const dot = ndx * dx + ndy * dy;
           if (dot > 0 && dot < lenSq) {
             intermediates.push({ id: node.id, t: dot / lenSq });

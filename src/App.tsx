@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Play, Database, Award, ArrowLeft, Plus, Check, X, Trash2, Download, Upload, GraduationCap } from 'lucide-react';
+import { Settings, Play, Database, Award, ArrowLeft, Plus, Check, X, Trash2, Download, Upload, GraduationCap, PenLine } from 'lucide-react';
 import {
   generateExamQuestions,
+  generateReversedExamQuestions,
   scoreExam,
+  scoreReversedExam,
   EXAM_QUESTION_COUNT,
   EXAM_PREP_COUNTDOWN_MS,
   EXAM_QUESTION_TIME_MS,
   ExamQuestion,
   ExamAnswer,
+  ReversedExamQuestion,
+  ReversedExamAnswer,
 } from './lib/examMode';
 import GlyphCanvas from './components/GlyphCanvas';
 import { edgesMatch, GlyphEdge, Glyph } from './lib/glyphNodes';
@@ -17,7 +21,7 @@ import { cn } from './lib/utils';
 import { useLocale } from './context/LocaleContext';
 import { LOCALE_LABELS, type Locale } from './lib/i18n';
 
-type AppScreen = "setup" | "editor" | "command" | "practice" | "result" | "exam" | "exam_result";
+type AppScreen = "setup" | "editor" | "command" | "practice" | "result" | "exam" | "exam_result" | "reversed_exam" | "reversed_exam_result";
 type SpeedMode = "simple" | "normal" | "complex";
 
 interface PracticeResult {
@@ -38,6 +42,9 @@ export default function App() {
   const [examQuestions, setExamQuestions] = useState<ExamQuestion[]>([]);
   const [examAnswers, setExamAnswers] = useState<ExamAnswer[]>([]);
   const [examElapsedMs, setExamElapsedMs] = useState(0);
+  const [reversedExamQuestions, setReversedExamQuestions] = useState<ReversedExamQuestion[]>([]);
+  const [reversedExamAnswers, setReversedExamAnswers] = useState<ReversedExamAnswer[]>([]);
+  const [reversedExamElapsedMs, setReversedExamElapsedMs] = useState(0);
   
   // Start practice
   const handleStart = () => {
@@ -63,6 +70,18 @@ export default function App() {
     setScreen("exam");
   };
 
+  const handleStartReversedExam = () => {
+    const questions = generateReversedExamQuestions();
+    if (questions.length < EXAM_QUESTION_COUNT) {
+      alert(t('alert.insufficientGlyphs'));
+      return;
+    }
+    setReversedExamQuestions(questions);
+    setReversedExamAnswers([]);
+    setReversedExamElapsedMs(0);
+    setScreen("reversed_exam");
+  };
+
   return (
     <div className="font-sans h-full min-h-0 max-h-full touch-none bg-[#000d11] text-[#a0f0ff] overflow-hidden select-none flex flex-col pt-10 px-4 pb-20 items-center">
       {screen === "setup" && (
@@ -72,6 +91,7 @@ export default function App() {
           testMode={testMode} setTestMode={setTestMode}
           onStart={handleStart}
           onStartExam={handleStartExam}
+          onStartReversedExam={handleStartReversedExam}
           onOpenEditor={() => setScreen("editor")}
         />
       )}
@@ -127,6 +147,26 @@ export default function App() {
           onConfirm={() => setScreen("setup")}
         />
       )}
+
+      {screen === "reversed_exam" && (
+        <ReversedExamScreen
+          questions={reversedExamQuestions}
+          onComplete={(answers, elapsedMs) => {
+            setReversedExamAnswers(answers);
+            setReversedExamElapsedMs(elapsedMs);
+            setScreen("reversed_exam_result");
+          }}
+        />
+      )}
+
+      {screen === "reversed_exam_result" && (
+        <ReversedExamResultScreen
+          questions={reversedExamQuestions}
+          answers={reversedExamAnswers}
+          elapsedMs={reversedExamElapsedMs}
+          onConfirm={() => setScreen("setup")}
+        />
+      )}
     </div>
   );
 }
@@ -134,7 +174,7 @@ export default function App() {
 // ==========================================
 // SETUP SCREEN
 // ==========================================
-function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onStartExam, onOpenEditor }: any) {
+function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onStartExam, onStartReversedExam, onOpenEditor }: any) {
   const { locale, setLocale, t } = useLocale();
   const [stats, setStats] = useState({ totalHacks: 0, perfectHacks: 0 });
   useEffect(() => {
@@ -241,16 +281,24 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
         </button>
       </div>
 
-      <div className="flex gap-4">
-        <button 
-          onClick={onStartExam}
-          className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
-        >
-          <GraduationCap size={16} /> {t('setup.examMode')}
-        </button>
-        <button 
+      <div className="flex flex-col gap-3">
+        <div className="flex gap-4">
+          <button
+            onClick={onStartExam}
+            className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
+          >
+            <GraduationCap size={16} /> {t('setup.examMode')}
+          </button>
+          <button
+            onClick={onStartReversedExam}
+            className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
+          >
+            <PenLine size={16} /> {t('setup.reversedExamMode')}
+          </button>
+        </div>
+        <button
           onClick={onOpenEditor}
-          className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
+          className="w-full bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
         >
           <Database size={16} /> {t('setup.glyphLibrary')}
         </button>
@@ -1140,6 +1188,287 @@ function ExamResultScreen({
                   <span className="text-sm font-bold uppercase tracking-wider text-[#00f2ff] truncate">
                     {question.correctName}
                   </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="text-center text-sm text-[#00f2ff]/60 uppercase tracking-widest shrink-0">
+          {t('examResult.allCorrect')}
+        </div>
+      )}
+
+      <button
+        onClick={onConfirm}
+        className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full shrink-0"
+      >
+        {t('examResult.confirm')}
+      </button>
+    </motion.div>
+  );
+}
+
+// ==========================================
+// REVERSED EXAM SCREEN (word → draw glyph)
+// ==========================================
+function ReversedExamScreen({
+  questions,
+  onComplete,
+}: {
+  questions: ReversedExamQuestion[];
+  onComplete: (answers: ReversedExamAnswer[], elapsedMs: number) => void;
+}) {
+  const { t } = useLocale();
+  const [phase, setPhase] = useState<"countdown" | "active" | "finishing">("countdown");
+  const [countdownSec, setCountdownSec] = useState(EXAM_PREP_COUNTDOWN_MS / 1000);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [questionTimeLeft, setQuestionTimeLeft] = useState(EXAM_QUESTION_TIME_MS);
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  const examStartRef = useRef<number | null>(null);
+  const questionStartRef = useRef<number | null>(null);
+  const answeredRef = useRef(false);
+  const answersRef = useRef<ReversedExamAnswer[]>([]);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const formatTime = (ms: number) => {
+    const s = Math.floor(ms / 1000);
+    const ms100 = Math.floor((ms % 1000) / 10);
+    return `${s}.${ms100.toString().padStart(2, "0")}`;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "countdown") return;
+
+    if (countdownSec <= 1) {
+      const timer = setTimeout(() => {
+        examStartRef.current = Date.now();
+        questionStartRef.current = Date.now();
+        setPhase("active");
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+
+    const timer = setTimeout(() => setCountdownSec((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [phase, countdownSec]);
+
+  const submitDraw = (drawnEdges: GlyphEdge[], timedOut: boolean) => {
+    if (answeredRef.current || phase !== "active") return;
+
+    const question = questions[questionIndex];
+    if (!question) return;
+
+    answeredRef.current = true;
+
+    const newAnswer: ReversedExamAnswer = {
+      questionIndex,
+      drawnEdges: timedOut ? [] : drawnEdges,
+      correct: !timedOut && edgesMatch(drawnEdges, question.glyph.edges),
+      timedOut,
+    };
+
+    const nextAnswers = [...answersRef.current, newAnswer];
+    answersRef.current = nextAnswers;
+
+    const isLast = questionIndex + 1 >= questions.length;
+
+    advanceTimerRef.current = setTimeout(() => {
+      advanceTimerRef.current = null;
+      if (isLast) {
+        const totalElapsed = examStartRef.current ? Date.now() - examStartRef.current : 0;
+        setPhase("finishing");
+        onComplete(nextAnswers, totalElapsed);
+      } else {
+        setQuestionIndex((i) => i + 1);
+        setQuestionTimeLeft(EXAM_QUESTION_TIME_MS);
+        questionStartRef.current = Date.now();
+        answeredRef.current = false;
+      }
+    }, 300);
+  };
+
+  useEffect(() => {
+    if (phase !== "active") return;
+
+    const interval = setInterval(() => {
+      if (examStartRef.current) {
+        setElapsedMs(Date.now() - examStartRef.current);
+      }
+      if (questionStartRef.current && !answeredRef.current) {
+        const remaining = Math.max(0, EXAM_QUESTION_TIME_MS - (Date.now() - questionStartRef.current));
+        setQuestionTimeLeft(remaining);
+        if (remaining === 0) {
+          submitDraw([], true);
+        }
+      }
+    }, 50);
+
+    return () => clearInterval(interval);
+  }, [phase, questionIndex, questions]);
+
+  const question = questions[questionIndex];
+  const questionSec = Math.ceil(questionTimeLeft / 1000);
+  const isLowTime = questionTimeLeft < 2000;
+
+  if (phase === "countdown") {
+    return (
+      <div className="flex flex-col items-center justify-center flex-1 w-full">
+        <motion.div
+          key={countdownSec}
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="text-7xl font-bold text-[#00f2ff] tracking-widest"
+        >
+          {countdownSec}
+        </motion.div>
+        <p className="text-sm text-[#a0f0ff]/60 mt-4 uppercase tracking-widest">{t('exam.countdownHint')}</p>
+      </div>
+    );
+  }
+
+  if (phase === "finishing" || !question) {
+    return (
+      <div className="flex flex-col items-center justify-center flex-1 w-full">
+        <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">{t('exam.processing')}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center flex-1 w-full max-w-md gap-4">
+      <div className="w-full flex justify-between items-center text-xs uppercase tracking-widest">
+        <span className="text-[#a0f0ff]/60">
+          {t('exam.question')} <span className="text-[#00f2ff] font-bold">{questionIndex + 1}</span> / {questions.length}
+        </span>
+        <span className="text-[#a0f0ff]/60">
+          {t('exam.elapsed')} <span className="text-[#bb00ff] font-mono font-bold">{formatTime(elapsedMs)}</span>
+        </span>
+      </div>
+
+      <div className={cn(
+        "w-full text-center text-2xl font-mono font-bold tracking-widest transition-colors",
+        isLowTime ? "text-[#ff4444]" : "text-[#00f2ff]"
+      )}>
+        {questionSec}s
+      </div>
+
+      <div className="w-full h-1 bg-[#003d4d] rounded overflow-hidden">
+        <div
+          className={cn("h-full transition-all duration-100", isLowTime ? "bg-[#ff4444]" : "bg-[#00f2ff]")}
+          style={{ width: `${(questionTimeLeft / EXAM_QUESTION_TIME_MS) * 100}%` }}
+        />
+      </div>
+
+      <div className="w-full text-center border border-[#003d4d] bg-[#001a21] p-6">
+        <p className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50 mb-2">{t('exam.drawPrompt')}</p>
+        <p className="text-3xl font-bold uppercase tracking-[0.2em] text-[#00f2ff]">{question.displayName}</p>
+      </div>
+
+      <div className="flex justify-center border border-[#003d4d] bg-[#001a21] p-4 w-full">
+        <GlyphCanvas
+          key={questionIndex}
+          mode="draw"
+          edges={[]}
+          width={260}
+          height={260}
+          onDrawComplete={(drawn) => submitDraw(drawn, false)}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// REVERSED EXAM RESULT SCREEN
+// ==========================================
+function ReversedExamResultScreen({
+  questions,
+  answers,
+  elapsedMs,
+  onConfirm,
+}: {
+  questions: ReversedExamQuestion[];
+  answers: ReversedExamAnswer[];
+  elapsedMs: number;
+  onConfirm: () => void;
+}) {
+  const { t } = useLocale();
+  const score = scoreReversedExam(answers);
+  const correctCount = answers.filter((a) => a.correct).length;
+  const totalQuestions = answers.length;
+
+  const wrongItems = answers
+    .filter((a) => !a.correct)
+    .map((a) => ({ answer: a, question: questions[a.questionIndex] }))
+    .filter((item): item is { answer: ReversedExamAnswer; question: ReversedExamQuestion } => !!item.question);
+
+  const formatTime = (ms: number) => {
+    const s = Math.floor(ms / 1000);
+    const ms100 = Math.floor((ms % 1000) / 10);
+    return `${s}.${ms100.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="w-full max-w-md flex flex-col flex-1 min-h-0 gap-4"
+    >
+      <div className="text-center shrink-0">
+        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">{t('examResult.title')}</h2>
+        <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">
+          {score}
+          <span className="text-[#00f2ff]/50 text-3xl"> / 100</span>
+        </div>
+        <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">
+          {t('examResult.correctCount', { correct: correctCount, total: totalQuestions })}
+        </p>
+      </div>
+
+      <div className="bg-[#001d24] border border-[#003d4d] rounded p-4 shrink-0">
+        <div className="flex justify-between text-sm">
+          <span className="text-[#a0f0ff]/60 uppercase">{t('examResult.totalTime')}</span>
+          <span className="text-[#bb00ff] font-bold font-mono">{formatTime(elapsedMs)}</span>
+        </div>
+      </div>
+
+      {wrongItems.length > 0 ? (
+        <div className="flex flex-col flex-1 min-h-0 gap-2">
+          <h3 className="text-xs uppercase tracking-widest text-[#ff4444] shrink-0">
+            {t('examResult.wrongReview', { count: wrongItems.length })}
+          </h3>
+          <div className="flex-1 min-h-0 overflow-y-auto touch-auto overscroll-contain space-y-3 pr-1">
+            {wrongItems.map(({ answer, question }) => (
+              <div
+                key={answer.questionIndex}
+                className="border border-[#003d4d] bg-[#001116] p-3 rounded space-y-3"
+              >
+                <p className="text-sm font-bold uppercase tracking-wider text-[#00f2ff]">{question.displayName}</p>
+                <div className="flex items-start gap-3">
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <span className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50">{t('examResult.yourAnswer')}</span>
+                    {answer.timedOut ? (
+                      <span className="text-xs text-[#ff4444] uppercase tracking-widest py-6">{t('examResult.timedOut')}</span>
+                    ) : (
+                      <div className="border border-[#003d4d] bg-[#001a21] p-2">
+                        <GlyphCanvas mode="view" edges={answer.drawnEdges} width={72} height={72} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <span className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50">{t('examResult.correctAnswer')}</span>
+                    <div className="border border-[#003d4d] bg-[#001a21] p-2">
+                      <GlyphCanvas mode="view" edges={question.glyph.edges} width={72} height={72} />
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}
