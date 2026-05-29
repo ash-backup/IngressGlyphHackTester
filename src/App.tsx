@@ -14,6 +14,8 @@ import GlyphCanvas from './components/GlyphCanvas';
 import { edgesMatch, GlyphEdge, Glyph } from './lib/glyphNodes';
 import { getAllGlyphs, getTestSequence, TestMode, GlyphPhrase, getAllPhrases, saveCustomPhrase, deleteCustomPhrase, saveCustomGlyph, deleteGlyph, restoreDefaultGlyphs, exportGlyphLibrary, importGlyphLibrary } from './lib/glyphLibrary';
 import { cn } from './lib/utils';
+import { useLocale } from './context/LocaleContext';
+import { LOCALE_LABELS, type Locale } from './lib/i18n';
 
 type AppScreen = "setup" | "editor" | "command" | "practice" | "result" | "exam" | "exam_result";
 type SpeedMode = "simple" | "normal" | "complex";
@@ -26,6 +28,7 @@ interface PracticeResult {
 }
 
 export default function App() {
+  const { t } = useLocale();
   const [screen, setScreen] = useState<AppScreen>("setup");
   const [glyphCount, setGlyphCount] = useState<number>(3);
   const [speed, setSpeed] = useState<SpeedMode>("normal");
@@ -40,7 +43,7 @@ export default function App() {
   const handleStart = () => {
     const seq = getTestSequence(glyphCount, testMode);
     if (seq.length === 0) {
-      alert("No glyphs available. Please add some in the Editor.");
+      alert(t('alert.noGlyphs'));
       return;
     }
     setSequence(seq);
@@ -51,7 +54,7 @@ export default function App() {
   const handleStartExam = () => {
     const questions = generateExamQuestions();
     if (questions.length < EXAM_QUESTION_COUNT) {
-      alert("图形库不足，无法开始考试。请先在编辑器中添加更多图形。");
+      alert(t('alert.insufficientGlyphs'));
       return;
     }
     setExamQuestions(questions);
@@ -132,29 +135,49 @@ export default function App() {
 // SETUP SCREEN
 // ==========================================
 function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, setTestMode, onStart, onStartExam, onOpenEditor }: any) {
-  // Load basic stats
+  const { locale, setLocale, t } = useLocale();
   const [stats, setStats] = useState({ totalHacks: 0, perfectHacks: 0 });
   useEffect(() => {
     const s = localStorage.getItem("ingress_stats");
     if (s) setStats(JSON.parse(s));
   }, []);
 
+  const locales: Locale[] = ['zh', 'en', 'ja'];
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md flex flex-col gap-6">
       <div className="text-center">
         <h1 className="text-4xl font-bold text-[#00f2ff] tracking-widest uppercase mb-2">Glyph Hack</h1>
-        <p className="text-sm text-[#00f2ff]/60">Agent Training Simulator</p>
+        <p className="text-sm text-[#00f2ff]/60">{t('setup.subtitle')}</p>
       </div>
 
       <div className="bg-[#001116] border border-[#003d4d] p-6 rounded relative overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#00f2ff] to-transparent opacity-50" />
+
+        <div className="mb-4">
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">{t('setup.language')}</label>
+          <div className="grid grid-cols-3 gap-2">
+            {locales.map((l) => (
+              <button
+                key={l}
+                onClick={() => setLocale(l)}
+                className={cn(
+                  "p-2 text-center text-xs border uppercase transition-all",
+                  locale === l ? "border-[#00f2ff] bg-[#00f2ff]/20 text-[#00f2ff]" : "border-[#002a33] text-[#a0f0ff]/60 hover:border-[#00f2ff] hover:text-[#00f2ff]"
+                )}
+              >
+                <span className="font-bold">{LOCALE_LABELS[l]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         
         <div className="mb-4">
-          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Test Mode</label>
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">{t('setup.testMode')}</label>
           <div className="grid grid-cols-2 gap-2">
             {[
-              { id: "original", label: "原版 (Original)" },
-              { id: "chaos", label: "混沌 (Chaos)" },
+              { id: "original", label: t('setup.modeOriginal') },
+              { id: "chaos", label: t('setup.modeChaos') },
             ].map(m => (
               <button 
                 key={m.id}
@@ -171,7 +194,7 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
         </div>
 
         <div className="mb-4">
-          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Sequence Length</label>
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">{t('setup.sequenceLength')}</label>
           <div className="flex justify-between">
             {[1, 2, 3, 4, 5].map(n => (
               <button 
@@ -189,7 +212,7 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
         </div>
 
         <div className="mb-8">
-          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">Command Channel Override</label>
+          <label className="block text-xs uppercase tracking-wider text-[#00f2ff] mb-2">{t('setup.commandOverride')}</label>
           <div className="grid grid-cols-3 gap-2">
             {[
               { id: "simple", label: "SIMPLE", speed: "Slower" },
@@ -214,7 +237,7 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
           onClick={onStart}
           className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-widest transition-colors flex items-center justify-center gap-2"
         >
-          <Play size={18} /> Initiate Hack
+          <Play size={18} /> {t('setup.initiateHack')}
         </button>
       </div>
 
@@ -223,19 +246,19 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
           onClick={onStartExam}
           className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
         >
-          <GraduationCap size={16} /> 考试模式
+          <GraduationCap size={16} /> {t('setup.examMode')}
         </button>
         <button 
           onClick={onOpenEditor}
           className="flex-1 bg-[#001a21] hover:bg-[#002a33] border border-[#003d4d] p-3 text-xs uppercase tracking-widest text-[#00f2ff] text-center flex items-center justify-center gap-2 transition-colors"
         >
-          <Database size={16} /> Glyph Library
+          <Database size={16} /> {t('setup.glyphLibrary')}
         </button>
       </div>
       
       <div className="text-center text-xs text-[#a0f0ff]/60 flex justify-center gap-6">
-        <span>TOTAL: {stats.totalHacks}</span>
-        <span>PERFECT: {stats.perfectHacks}</span>
+        <span>{t('setup.total')}: {stats.totalHacks}</span>
+        <span>{t('setup.perfect')}: {stats.perfectHacks}</span>
       </div>
     </motion.div>
   );
@@ -245,6 +268,7 @@ function SetupScreen({ glyphCount, setGlyphCount, speed, setSpeed, testMode, set
 // EDITOR SCREEN
 // ==========================================
 function EditorScreen({ onBack }: { onBack: () => void }) {
+  const { t } = useLocale();
   const [activeTab, setActiveTab] = useState<"glyphs" | "phrases">("glyphs");
   const [view, setView] = useState<"list"|"create_glyph"|"create_phrase">("list");
   
@@ -332,7 +356,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
           importGlyphLibrary(content);
           refresh();
         } catch (err) {
-          alert("Failed to import glyph library. Invalid format.");
+          alert(t('editor.importFailed'));
         }
       };
       reader.readAsText(file);
@@ -344,21 +368,21 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
     return (
       <div className="w-full max-w-md flex flex-col gap-4">
         <button onClick={() => setView("list")} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors w-fit text-sm">
-          <ArrowLeft size={16} /> Abort
+          <ArrowLeft size={16} /> {t('editor.abort')}
         </button>
         <div className="flex flex-col gap-4">
-          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">New Glyph</h2>
+          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">{t('editor.newGlyph')}</h2>
           <div className="flex justify-center border border-[#003d4d] bg-[#001a21] p-4">
              <GlyphCanvas key="create_glyph" mode="draw" edges={newEdges} width={300} height={300} onDrawComplete={e => setNewEdges(e)} />
           </div>
-          <p className="text-xs text-center text-[#a0f0ff]/60">Draw a path connecting the nodes.</p>
+          <p className="text-xs text-center text-[#a0f0ff]/60">{t('editor.drawHint')}</p>
           <input 
-            type="text" placeholder="GLYPH NAME" 
+            type="text" placeholder={t('editor.glyphNamePlaceholder')} 
             value={newName} onChange={e=>setNewName(e.target.value)}
             className="bg-transparent border border-[#003d4d] p-3 text-[#a0f0ff] uppercase text-center focus:outline-none focus:border-[#00f2ff]"
           />
           <button onClick={handleSaveGlyph} className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-3 uppercase tracking-widest">
-            Save Glyph
+            {t('editor.saveGlyph')}
           </button>
         </div>
       </div>
@@ -369,14 +393,14 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
     return (
       <div className="w-full max-w-md flex flex-col gap-4">
         <button onClick={() => setView("list")} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors w-fit text-sm">
-          <ArrowLeft size={16} /> Abort
+          <ArrowLeft size={16} /> {t('editor.abort')}
         </button>
         <div className="flex flex-col gap-4">
-          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">New Phrase</h2>
+          <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest pb-2 border-b border-[#00f2ff]/30">{t('editor.newPhrase')}</h2>
           
           <div className="border border-[#003d4d] bg-[#001a21] p-4 min-h-[100px] flex gap-2 overflow-x-auto items-center">
             {selectedGlyphNames.length === 0 ? (
-               <span className="text-[#a0f0ff]/40 text-xs tracking-widest m-auto uppercase">Empty Sequence</span>
+               <span className="text-[#a0f0ff]/40 text-xs tracking-widest m-auto uppercase">{t('editor.emptySequence')}</span>
             ) : (
                selectedGlyphNames.map((name, idx) => {
                  const g = glyphs.find(gl => gl.name === name);
@@ -393,7 +417,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
             )}
           </div>
           
-          <h3 className="text-sm text-[#00f2ff] uppercase tracking-widest mt-2 border-b border-[#00f2ff]/10 pb-1">Dictionary</h3>
+          <h3 className="text-sm text-[#00f2ff] uppercase tracking-widest mt-2 border-b border-[#00f2ff]/10 pb-1">{t('editor.dictionary')}</h3>
           <div className="grid grid-cols-4 gap-2 h-[40vh] overflow-y-auto content-start">
              {glyphs.map(g => (
                <button 
@@ -408,7 +432,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
           </div>
 
           <button onClick={handleSavePhrase} className="w-full bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-3 uppercase tracking-widest">
-            Save Phrase
+            {t('editor.savePhrase')}
           </button>
         </div>
       </div>
@@ -420,20 +444,20 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
     <div className="w-full max-w-md flex flex-col gap-4">
       <div className="flex justify-between items-center">
         <button onClick={onBack} className="flex gap-2 items-center text-[#00f2ff] hover:text-[#a0f0ff] transition-colors text-sm">
-          <ArrowLeft size={16} /> Abort
+          <ArrowLeft size={16} /> {t('editor.abort')}
         </button>
         <div className="flex bg-[#001116] border border-[#003d4d] rounded overflow-hidden">
           <button 
             onClick={() => setActiveTab("glyphs")} 
             className={cn("px-4 py-1 text-xs uppercase tracking-widest transition-colors", activeTab === "glyphs" ? "bg-[#00f2ff] text-black font-bold" : "text-[#00f2ff] hover:bg-[#002a33]")}
           >
-            Glyphs
+            {t('editor.glyphs')}
           </button>
           <button 
             onClick={() => setActiveTab("phrases")} 
             className={cn("px-4 py-1 text-xs uppercase tracking-widest transition-colors", activeTab === "phrases" ? "bg-[#00f2ff] text-black font-bold" : "text-[#00f2ff] hover:bg-[#002a33]")}
           >
-            Phrases
+            {t('editor.phrases')}
           </button>
         </div>
       </div>
@@ -441,19 +465,19 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
       <div className="flex flex-col gap-4">
         <div className="flex justify-between items-center border-b border-[#003d4d] pb-2 flex-wrap gap-2">
           <h2 className="text-lg text-[#00f2ff] uppercase tracking-widest">
-            {activeTab === "glyphs" ? "Glyph Library" : "Phrase Library"}
+            {activeTab === "glyphs" ? t('setup.glyphLibrary') : t('editor.phraseLibrary')}
           </h2>
           <div className="flex gap-2 flex-wrap justify-end">
             {activeTab === "glyphs" && (
               <>
-                <button onClick={handleImport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title="Import Library">
-                  <Upload size={14}/> Import
+                <button onClick={handleImport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title={t('editor.importTitle')}>
+                  <Upload size={14}/> {t('editor.import')}
                 </button>
-                <button onClick={handleExport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title="Export Library">
-                  <Download size={14}/> Export
+                <button onClick={handleExport} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors" title={t('editor.exportTitle')}>
+                  <Download size={14}/> {t('editor.export')}
                 </button>
                 <button onClick={handleRestoreDefaults} className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors">
-                  Reset
+                  {t('editor.reset')}
                 </button>
               </>
             )}
@@ -467,7 +491,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
               }} 
               className="text-xs border border-[#003d4d] hover:bg-[#002a33] text-[#00f2ff] px-2 py-1 flex gap-1 items-center transition-colors"
             >
-              <Plus size={14}/> Add
+              <Plus size={14}/> {t('editor.add')}
             </button>
           </div>
         </div>
@@ -479,7 +503,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
                   <button 
                     onClick={(e) => handleDeleteGlyph(g.id, e)}
                     className="absolute top-2 right-2 text-[#ff4444]/70 hover:text-[#ff4444] p-2 bg-[#000d11] rounded hover:bg-[#ff4444]/20 border border-[#ff4444]/30 hover:border-[#ff4444]/50 transition-colors"
-                    title="Delete Glyph"
+                    title={t('editor.deleteGlyph')}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -495,7 +519,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
                   <button 
                     onClick={(e) => handleDeletePhrase(p.id, e)}
                     className="absolute top-2 right-2 text-[#ff4444]/70 hover:text-[#ff4444] p-2 bg-[#000d11] rounded hover:bg-[#ff4444]/20 border border-[#ff4444]/30 hover:border-[#ff4444]/50 transition-colors"
-                    title="Delete Phrase"
+                    title={t('editor.deletePhrase')}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -524,6 +548,7 @@ function EditorScreen({ onBack }: { onBack: () => void }) {
 // COMMAND SCREEN (Incoming Sequence)
 // ==========================================
 function CommandScreen({ sequence, speed, onComplete }: any) {
+  const { t } = useLocale();
   const [phase, setPhase] = useState<"ready" | "showing" | "done">("ready");
   const [idx, setIdx] = useState(0);
 
@@ -557,7 +582,7 @@ function CommandScreen({ sequence, speed, onComplete }: any) {
        <AnimatePresence mode="wait">
           {phase === "ready" && (
             <motion.div key="ready" initial={{ opacity: 0 }} animate={{ opacity: 1, scale: [1, 1.1, 1] }} exit={{ opacity: 0 }}>
-               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">Incoming Glyph</h2>
+               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">{t('command.incomingGlyph')}</h2>
             </motion.div>
           )}
 
@@ -583,7 +608,7 @@ function CommandScreen({ sequence, speed, onComplete }: any) {
 
           {phase === "done" && (
             <motion.div key="done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">Command Channel Open</h2>
+               <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] uppercase animate-blink">{t('command.channelOpen')}</h2>
             </motion.div>
           )}
        </AnimatePresence>
@@ -595,6 +620,7 @@ function CommandScreen({ sequence, speed, onComplete }: any) {
 // PRACTICE SCREEN (User Draw)
 // ==========================================
 function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplete: (res: PracticeResult[])=>void }) {
+  const { t } = useLocale();
   const [phase, setPhase] = useState<"drawing" | "waiting" | "reviewing">("drawing");
   const [idx, setIdx] = useState(0);
   const [results, setResults] = useState<PracticeResult[]>([]);
@@ -747,7 +773,7 @@ function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplet
            onClick={handleUndo}
            className="absolute top-24 px-4 py-1 text-xs border border-[#00f2ff]/50 text-[#00f2ff]/80 hover:bg-[#00f2ff]/20 hover:text-[#00f2ff] transition-colors tracking-widest uppercase rounded"
          >
-           Undo
+           {t('practice.undo')}
          </button>
        )}
        
@@ -759,7 +785,7 @@ function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplet
          {phase === "waiting" && (
            <div className="w-[300px] h-[360px] flex flex-col items-center">
              <div className="w-[300px] h-[300px] flex items-center justify-center">
-               <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">Processing...</div>
+               <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">{t('practice.processing')}</div>
              </div>
            </div>
          )}
@@ -789,7 +815,7 @@ function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplet
                      reviewResult === "pass" ? "text-[#ffd700]" : "text-[#ff4444]"
                    )}
                  >
-                   {reviewResult === "pass" ? "SUCCESS" : "FAILED"}
+                   {reviewResult === "pass" ? t('practice.success') : t('practice.failed')}
                  </motion.div>
                )}
              </AnimatePresence>
@@ -804,6 +830,7 @@ function PracticeScreen({ sequence, onComplete }: { sequence: Glyph[], onComplet
 // RESULT SCREEN
 // ==========================================
 function ResultScreen({ results, speed, onRestart }: any) {
+  const { t } = useLocale();
   const correct = results.filter((r:any) => r.success).length;
   const total = results.length;
   const time = results.reduce((acc:number, r:any) => acc + r.timeMs, 0) / 1000;
@@ -824,22 +851,22 @@ function ResultScreen({ results, speed, onRestart }: any) {
   return (
     <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md flex flex-col gap-6">
       <div className="text-center mb-4">
-        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">Hack Complete</h2>
+        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">{t('result.hackComplete')}</h2>
         <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">{correct}<span className="text-[#00f2ff]/50 text-3xl"> / </span>{total}</div>
-        <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">Glyphs Correct</p>
+        <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">{t('result.glyphsCorrect')}</p>
       </div>
 
       <div className="bg-[#001d24] border border-[#003d4d] rounded p-6">
         <div className="flex justify-between border-b border-[#002a33] pb-2 mb-2 text-sm">
-          <span className="text-[#a0f0ff]/60 uppercase">Total Time</span>
+          <span className="text-[#a0f0ff]/60 uppercase">{t('result.totalTime')}</span>
           <span className="text-[#bb00ff] font-bold">{time.toFixed(1)}s</span>
         </div>
         <div className="flex justify-between border-b border-[#002a33] pb-2 mb-2 text-sm">
-          <span className="text-[#a0f0ff]/60 uppercase">Speed Bonus</span>
-          <span className="text-[#00f2ff] font-bold">{total === correct && time < 15 ? "ACTIVE" : "NONE"}</span>
+          <span className="text-[#a0f0ff]/60 uppercase">{t('result.speedBonus')}</span>
+          <span className="text-[#00f2ff] font-bold">{total === correct && time < 15 ? t('result.speedActive') : t('result.speedNone')}</span>
         </div>
         <div className="flex justify-between pt-2 text-lg">
-          <span className="text-[#a0f0ff]/60 tracking-wider">AP RECEIVED</span>
+          <span className="text-[#a0f0ff]/60 tracking-wider">{t('result.apReceived')}</span>
           <span className="text-[#00f2ff] font-bold">+{Math.max(score, 0)}</span>
         </div>
       </div>
@@ -855,7 +882,7 @@ function ResultScreen({ results, speed, onRestart }: any) {
       </div>
 
       <button onClick={onRestart} className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full mt-4">
-        Acknowledge
+        {t('result.acknowledge')}
       </button>
     </motion.div>
   );
@@ -871,6 +898,7 @@ function ExamScreen({
   questions: ExamQuestion[];
   onComplete: (answers: ExamAnswer[], elapsedMs: number) => void;
 }) {
+  const { t } = useLocale();
   const [phase, setPhase] = useState<"countdown" | "active" | "finishing">("countdown");
   const [countdownSec, setCountdownSec] = useState(EXAM_PREP_COUNTDOWN_MS / 1000);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -982,7 +1010,7 @@ function ExamScreen({
         >
           {countdownSec}
         </motion.div>
-        <p className="text-sm text-[#a0f0ff]/60 mt-4 uppercase tracking-widest">考试即将开始</p>
+        <p className="text-sm text-[#a0f0ff]/60 mt-4 uppercase tracking-widest">{t('exam.countdownHint')}</p>
       </div>
     );
   }
@@ -990,7 +1018,7 @@ function ExamScreen({
   if (phase === "finishing" || !question) {
     return (
       <div className="flex flex-col items-center justify-center flex-1 w-full">
-        <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">Processing...</div>
+        <div className="text-[#a0f0ff] tracking-[0.3em] uppercase animate-pulse">{t('exam.processing')}</div>
       </div>
     );
   }
@@ -999,10 +1027,10 @@ function ExamScreen({
     <div className="flex flex-col items-center flex-1 w-full max-w-md gap-4">
       <div className="w-full flex justify-between items-center text-xs uppercase tracking-widest">
         <span className="text-[#a0f0ff]/60">
-          题目 <span className="text-[#00f2ff] font-bold">{questionIndex + 1}</span> / {questions.length}
+          {t('exam.question')} <span className="text-[#00f2ff] font-bold">{questionIndex + 1}</span> / {questions.length}
         </span>
         <span className="text-[#a0f0ff]/60">
-          用时 <span className="text-[#bb00ff] font-mono font-bold">{formatTime(elapsedMs)}</span>
+          {t('exam.elapsed')} <span className="text-[#bb00ff] font-mono font-bold">{formatTime(elapsedMs)}</span>
         </span>
       </div>
 
@@ -1053,6 +1081,7 @@ function ExamResultScreen({
   elapsedMs: number;
   onConfirm: () => void;
 }) {
+  const { t } = useLocale();
   const score = scoreExam(answers);
   const correctCount = answers.filter((a) => a.correct).length;
   const totalQuestions = answers.length;
@@ -1075,19 +1104,19 @@ function ExamResultScreen({
       className="w-full max-w-md flex flex-col flex-1 min-h-0 gap-4"
     >
       <div className="text-center shrink-0">
-        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">考试完成</h2>
+        <h2 className="text-[#00f2ff] text-xl tracking-[0.2em] mb-2 uppercase">{t('examResult.title')}</h2>
         <div className="text-5xl font-bold tracking-widest text-[#00f2ff]">
           {score}
           <span className="text-[#00f2ff]/50 text-3xl"> / 100</span>
         </div>
         <p className="text-sm text-[#a0f0ff]/60 mt-2 tracking-widest uppercase">
-          答对 {correctCount} / {totalQuestions} 题
+          {t('examResult.correctCount', { correct: correctCount, total: totalQuestions })}
         </p>
       </div>
 
       <div className="bg-[#001d24] border border-[#003d4d] rounded p-4 shrink-0">
         <div className="flex justify-between text-sm">
-          <span className="text-[#a0f0ff]/60 uppercase">总用时</span>
+          <span className="text-[#a0f0ff]/60 uppercase">{t('examResult.totalTime')}</span>
           <span className="text-[#bb00ff] font-bold font-mono">{formatTime(elapsedMs)}</span>
         </div>
       </div>
@@ -1095,7 +1124,7 @@ function ExamResultScreen({
       {wrongItems.length > 0 ? (
         <div className="flex flex-col flex-1 min-h-0 gap-2">
           <h3 className="text-xs uppercase tracking-widest text-[#ff4444] shrink-0">
-            错题回顾 ({wrongItems.length})
+            {t('examResult.wrongReview', { count: wrongItems.length })}
           </h3>
           <div className="flex-1 min-h-0 overflow-y-auto touch-auto overscroll-contain space-y-3 pr-1">
             {wrongItems.map(({ answer, question }) => (
@@ -1107,7 +1136,7 @@ function ExamResultScreen({
                   <GlyphCanvas mode="view" edges={question.glyph.edges} width={72} height={72} />
                 </div>
                 <div className="flex flex-col gap-1 min-w-0">
-                  <span className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50">正确答案</span>
+                  <span className="text-[10px] uppercase tracking-widest text-[#a0f0ff]/50">{t('examResult.correctAnswer')}</span>
                   <span className="text-sm font-bold uppercase tracking-wider text-[#00f2ff] truncate">
                     {question.correctName}
                   </span>
@@ -1118,7 +1147,7 @@ function ExamResultScreen({
         </div>
       ) : (
         <div className="text-center text-sm text-[#00f2ff]/60 uppercase tracking-widest shrink-0">
-          全部答对！
+          {t('examResult.allCorrect')}
         </div>
       )}
 
@@ -1126,7 +1155,7 @@ function ExamResultScreen({
         onClick={onConfirm}
         className="bg-[#00f2ff] hover:bg-[#a0f0ff] text-black font-bold py-4 uppercase tracking-[0.2em] w-full shrink-0"
       >
-        确认
+        {t('examResult.confirm')}
       </button>
     </motion.div>
   );
